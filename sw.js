@@ -1,6 +1,6 @@
 // 오프라인 지원: 앱 파일은 저장본을 바로 보여 주고 뒤에서 새 버전을 받아 둔다.
 // 앱 파일을 바꾸면 VERSION을 올린다.
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `shell-${VERSION}`;
 const FONT_CACHE = 'fonts';
 
@@ -15,6 +15,7 @@ const SHELL = [
   './js/ui.js',
   './js/form.js',
   './js/images.js',
+  './js/backup.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/apple-touch-icon.png',

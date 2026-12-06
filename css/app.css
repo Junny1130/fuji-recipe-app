@@ -647,6 +647,45 @@ svg { width: 1.2em; height: 1.2em; flex: none; fill: currentColor; }
 .sample-banner p { margin: 0; font-size: 16px; color: var(--muted); }
 .sample-banner .btn-plain { margin: 0; flex: none; }
 
+/* 목록 머리: 제목과 개수, 오른쪽에 백업 버튼 */
+.list-head { align-items: center; }
+
+.list-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+
+.head-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.head-btn svg { width: 24px; height: 24px; }
+
+/* ---------- 백업과 옮기기 ---------- */
+
+.data-page .note p + p { margin-top: 8px; }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.actions .btn { flex: 1 1 160px; }
+
+.small { font-size: 15px; }
+
 /* ---------- 확인 창 ---------- */
 
 .dialog {

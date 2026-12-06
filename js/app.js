@@ -3,6 +3,7 @@ import { FILM_SIMS, simById, OPTIONS, NUMERIC, SPEC_GROUPS, fmtSigned } from './
 import { seedIfEmpty } from './seed.js';
 import { esc, ICON, hydrateImages, forgetPhoto, scaleHTML, confirmDialog } from './ui.js';
 import { showForm } from './form.js';
+import { showDataPage } from './backup.js';
 
 const app = document.getElementById('app');
 
@@ -161,8 +162,11 @@ async function showList() {
   document.title = '필름 레시피';
   app.innerHTML = `<main class="list">
       <header class="list-head">
-        <h1>필름 레시피</h1>
-        <p class="count"></p>
+        <div class="list-title">
+          <h1>필름 레시피</h1>
+          <p class="count"></p>
+        </div>
+        <a class="head-btn" href="#/data" aria-label="백업과 옮기기">${ICON.transfer}</a>
       </header>
       ${
         recipes.some((r) => r.sample)
@@ -331,7 +335,10 @@ function route() {
   if (app.querySelector('.list')) listScroll = window.scrollY;
 
   let m;
-  if (hash === '#/new') {
+  if (hash === '#/data') {
+    lastRoute = 'data';
+    showDataPage(app);
+  } else if (hash === '#/new') {
     lastRoute = 'form';
     showForm(app, null, { canGoBack: cameFromList });
   } else if ((m = hash.match(/^#\/r\/([^/]+)\/edit$/))) {
