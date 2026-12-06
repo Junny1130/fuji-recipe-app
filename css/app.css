@@ -711,6 +711,48 @@ svg { width: 1.2em; height: 1.2em; flex: none; fill: currentColor; }
 
 .form-page > .btn-danger-outline { margin-top: 32px; }
 
+/* 인스타 캡처로 채우기 */
+.import-card {
+  margin-top: 20px;
+  padding: 18px 18px 16px;
+  border-radius: var(--r-l);
+  background: var(--tile);
+}
+.import-card h2 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+.import-card > p:not(.hint) { margin: 6px 0 14px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+.import-card b { color: var(--ink); font-weight: 700; }
+.import-card .import-result { color: var(--ink); }
+.import-card .hint { margin: -6px 0 12px; }
+.import-card .import-status { margin: 10px 2px 0; color: var(--ink); font-weight: 600; }
+.import-btn.is-busy { pointer-events: none; opacity: 0.45; }
+.import-text { margin: 0 0 14px; font-size: 14px; }
+.import-text summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+.import-text pre {
+  max-height: 220px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 12px;
+  border-radius: var(--r-m);
+  background: var(--bg);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 캡처에서 채운 칸: 이름 옆 작은 빨간 점 */
+.spec.is-filled .field-label::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 0 2px 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
 .group { margin-top: 26px; }
 
 .group h2 {

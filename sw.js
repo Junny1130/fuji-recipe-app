@@ -1,8 +1,9 @@
 // 오프라인 지원: 앱 파일은 저장본을 바로 보여 주고 뒤에서 새 버전을 받아 둔다.
 // 앱 파일을 바꾸면 VERSION을 올린다.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const SHELL_CACHE = `shell-${VERSION}`;
 const FONT_CACHE = 'fonts';
+const OCR_CACHE = 'ocr'; // 글자 인식 도구: 주소에 버전이 박혀 있어 한 번 받으면 바뀌지 않는다
 
 const SHELL = [
   './',
@@ -17,6 +18,8 @@ const SHELL = [
   './js/images.js',
   './js/backup.js',
   './js/icons.js',
+  './js/capture.js',
+  './js/recipe-parser.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/apple-touch-icon.png',
@@ -57,6 +60,15 @@ async function staleWhileRevalidate(request, cacheName, fallbackKey) {
   return cached || network;
 }
 
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  const res = await fetch(request);
+  if (res && (res.ok || res.type === 'opaque')) cache.put(request, res.clone());
+  return res;
+}
+
 self.addEventListener('fetch', (e) => {
   const { request } = e;
   if (request.method !== 'GET') return;
@@ -65,6 +77,8 @@ self.addEventListener('fetch', (e) => {
   if (url.origin === self.location.origin) {
     const fallback = request.mode === 'navigate' ? './index.html' : null;
     e.respondWith(staleWhileRevalidate(request, SHELL_CACHE, fallback));
+  } else if (url.hostname === 'cdn.jsdelivr.net' && /^\/npm\/(tesseract\.js@|tesseract\.js-core@|@tesseract\.js-data\/)/.test(url.pathname)) {
+    e.respondWith(cacheFirst(request, OCR_CACHE));
   } else if (
     url.hostname === 'fonts.googleapis.com' ||
     url.hostname === 'fonts.gstatic.com' ||

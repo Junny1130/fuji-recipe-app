@@ -3,6 +3,7 @@ import * as db from './db.js';
 import { FILM_SIMS, simById, OPTIONS, NUMERIC, SPEC_GROUPS, fmtSigned } from './schema.js';
 import { esc, ICON, newId, hydrateImages, forgetPhoto, scaleHTML, confirmDialog } from './ui.js';
 import { processImage } from './images.js';
+import { parseRecipeText, FIELD_LABELS } from './recipe-parser.js';
 
 const DEFAULT_TAGS = ['인물', '풍경', '야경', '거리', '일상', '여행', '흑백'];
 
@@ -116,8 +117,52 @@ function fieldHTML(row, s) {
   return '';
 }
 
+// ---------- 캡처로 채우기 ----------
+// 찾은 항목 → 표시할 입력 칸
+const FILLED_PATHS = {
+  filmSim: ['filmSim'],
+  wb: ['settings.wb.mode'],
+  wbShift: ['settings.wb.r', 'settings.wb.b'],
+};
+const pathsOf = (key) => FILLED_PATHS[key] ?? [`settings.${key}`];
+
+// 읽어 낸 값을 초안에 합친다. 못 찾은 칸은 지금 값을 그대로 둔다
+function applyParsed(draft, p) {
+  if (p.filmSim) draft.filmSim = p.filmSim;
+  const { wb, ...rest } = p.settings;
+  Object.assign(draft.settings, rest);
+  if (wb) draft.settings.wb = { ...draft.settings.wb, ...wb };
+  if (!draft.name.trim()) draft.name = p.name || (p.filmSim ? `${simById(p.filmSim).label} 레시피` : '');
+  if (p.source && !draft.source.text.trim()) draft.source.text = p.source;
+  const tags = [...p.tags];
+  if (p.filmSim && simById(p.filmSim).mono) tags.push('흑백');
+  draft.tags = [...new Set([...draft.tags, ...tags])];
+}
+
+function importCardHTML(report) {
+  const body = report
+    ? `<p class="import-result">${
+        report.found.length
+          ? `설정 ${report.found.length}개${report.photoCount ? `와 사진 ${report.photoCount}장` : ''}을 채웠어요. <b>빨간 점</b>이 붙은 칸을 확인하고 저장해 주세요.`
+          : `설정값을 찾지 못했어요${report.photoCount ? ` (사진 ${report.photoCount}장은 넣었어요)` : ''}. 캡션이 보이는 화면을 캡처해 다시 골라 주세요.`
+      }</p>
+      ${report.found.length && report.missing.length ? `<p class="hint">못 찾은 항목: ${report.missing.map((k) => FIELD_LABELS[k]).join(', ')}</p>` : ''}
+      ${report.text.trim() ? `<details class="import-text"><summary>읽은 글자 보기</summary><pre>${esc(report.text.trim())}</pre></details>` : ''}`
+    : `<p>게시물의 <b>사진 화면</b>과 <b>캡션 화면</b>을 캡처해서 함께 골라 주세요. 글자를 읽어 설정값을 채우고, 사진 부분만 잘라 예시 사진으로 넣어요.</p>`;
+  return `<section class="import-card" aria-labelledby="import-title">
+      <h2 id="import-title">인스타 캡처로 채우기</h2>
+      ${body}
+      <label class="btn btn-wide ${report ? '' : 'btn-primary'} import-btn">
+        <span>${report ? '캡처 더 고르기' : '캡처 고르기'}</span>
+        <input type="file" accept="image/*" multiple class="visually-hidden">
+      </label>
+      <p class="hint import-status" aria-live="polite" hidden></p>
+    </section>`;
+}
+
 // ---------- 화면 ----------
-export async function showForm(app, id, { canGoBack = false } = {}) {
+// prefill: 캡처로 채운 뒤 다시 그릴 때 넘기는 지금까지의 초안·사진·결과
+export async function showForm(app, id, { canGoBack = false, prefill = null } = {}) {
   const existing = id ? await db.getRecipe(id) : null;
   if (id && !existing) {
     app.innerHTML = `<main class="list"><div class="empty"><p>레시피를 찾을 수 없어요.</p><a class="btn-plain" href="#/">목록으로</a></div></main>`;
@@ -125,17 +170,17 @@ export async function showForm(app, id, { canGoBack = false } = {}) {
   }
 
   const base = blankRecipe();
-  const draft = structuredClone(existing ?? base);
+  const draft = structuredClone(prefill?.draft ?? existing ?? base);
   draft.settings = { ...base.settings, ...draft.settings, wb: { ...base.settings.wb, ...draft.settings?.wb } };
   draft.source = { ...base.source, ...draft.source };
   draft.tags = [...(draft.tags || [])];
 
   // 사진: saved=이미 저장된 것, 아니면 이번에 새로 올린 것(저장 전까지 메모리에만 있음)
-  let photos = (draft.photoIds || []).map((pid) => ({ id: pid, saved: true }));
+  let photos = prefill?.photos ?? (draft.photoIds || []).map((pid) => ({ id: pid, saved: true }));
   const removedIds = [];
   const allRecipes = await db.getAllRecipes();
   const tagPool = [...new Set([...DEFAULT_TAGS, ...allRecipes.flatMap((r) => r.tags || []), ...draft.tags])];
-  let dirty = false;
+  let dirty = !!prefill;
   let busy = false;
 
   const sim = simById(draft.filmSim);
@@ -144,6 +189,8 @@ export async function showForm(app, id, { canGoBack = false } = {}) {
   // 화면을 떠나면 이 컨테이너가 통째로 사라지므로 이벤트도 같이 정리된다
   app.innerHTML = `<div class="form-root" style="--sim:${sim.color}"><main class="form-page">
       <header class="form-head"><h1>${existing ? '레시피 수정' : '새 레시피'}</h1></header>
+
+      ${existing ? '' : importCardHTML(prefill?.report)}
 
       <section class="group">
         <div class="specs">
@@ -227,6 +274,54 @@ export async function showForm(app, id, { canGoBack = false } = {}) {
   window.scrollTo(0, 0);
   const root = app.querySelector('.form-root');
   const $ = (sel) => root.querySelector(sel);
+
+  // 캡처에서 채운 칸 표시
+  for (const key of prefill?.report?.found ?? []) {
+    for (const path of pathsOf(key)) root.querySelector(`[data-path="${path}"]`)?.closest('.spec')?.classList.add('is-filled');
+  }
+
+  // ----- 캡처로 채우기 -----
+  $('.import-btn input')?.addEventListener('change', async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (!files.length || busy) return;
+    const status = $('.import-status');
+    const btn = $('.import-btn');
+    const say = (msg) => {
+      status.hidden = false;
+      status.textContent = msg;
+    };
+    busy = true;
+    btn.classList.add('is-busy');
+    try {
+      const { readScreenshots } = await import('./capture.js');
+      const { photos: shots, text, failed } = await readScreenshots(files, say);
+      if (failed === files.length) throw new Error('decode');
+      const parsed = parseRecipeText(text);
+      applyParsed(draft, parsed);
+      const added = shots.map(({ full, thumb }) => ({ id: newId(), full, thumb, preview: URL.createObjectURL(thumb) }));
+      // 이미 채운 항목은 다시 골랐을 때도 표시를 남긴다
+      const found = [...new Set([...(prefill?.report?.found ?? []), ...parsed.found])];
+      const report = {
+        found,
+        missing: Object.keys(FIELD_LABELS).filter((k) => !found.includes(k)),
+        photoCount: (prefill?.report?.photoCount ?? 0) + added.length,
+        text: [prefill?.report?.text, text].filter(Boolean).join('\n\n'),
+      };
+      await showForm(app, null, { canGoBack, prefill: { draft, photos: [...photos, ...added], report } });
+    } catch (err) {
+      console.error(err);
+      busy = false;
+      btn.classList.remove('is-busy');
+      say(
+        err?.message === 'ocr-load' || err?.name === 'NetworkError' || /fetch|network|load/i.test(String(err?.message))
+          ? '글자 인식 데이터를 받지 못했어요. 처음 한 번은 인터넷이 필요해요. 연결을 확인하고 다시 골라 주세요.'
+          : err?.message === 'decode'
+            ? '캡처를 열지 못했어요. 사진 앱에 있는 캡처 이미지인지 확인해 주세요.'
+            : '캡처를 읽지 못했어요. 다시 골라 주세요.'
+      );
+    }
+  });
 
   // ----- 사진 -----
   function renderPhotos() {
