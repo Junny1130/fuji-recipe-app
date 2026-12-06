@@ -4,6 +4,7 @@ import { seedIfEmpty } from './seed.js';
 import { esc, ICON, hydrateImages, forgetPhoto, scaleHTML, confirmDialog } from './ui.js';
 import { showForm } from './form.js';
 import { showDataPage } from './backup.js';
+import { SETTING_ICONS } from './icons.js';
 
 const app = document.getElementById('app');
 
@@ -46,11 +47,14 @@ function cardHTML(r) {
     <a class="card" href="#/r/${encodeURIComponent(r.id)}" style="--sim:${sim.color}">
       <span class="thumb">
         ${cover ? `<img data-photo="${esc(cover)}" alt="" loading="lazy">` : ''}
-        ${r.favorite ? `<span class="fav-mark" aria-label="즐겨찾기">${ICON.star}</span>` : ''}
+        <span class="sim-pill"><i class="swatch"></i>${esc(sim.label)}</span>
       </span>
       <span class="card-body">
         <span class="card-name">${esc(r.name)}</span>
-        <span class="card-sim"><i class="swatch"></i>${esc(sim.label)}</span>
+        <span class="card-meta">
+          ${(r.tags || []).slice(0, 2).map((t) => `<span class="mini-pill">${esc(t)}</span>`).join('')}
+          ${r.favorite ? `<span class="fav-mark" aria-label="즐겨찾기">${ICON.star}</span>` : ''}
+        </span>
       </span>
     </a>
   </li>`;
@@ -168,6 +172,7 @@ async function showList() {
         </div>
         <a class="head-btn" href="#/data" aria-label="백업과 옮기기">${ICON.transfer}</a>
       </header>
+      <p class="list-sub">X-T30 III에서 쓰는 내 레시피 모음</p>
       ${
         recipes.some((r) => r.sample)
           ? `<div class="sample-banner">
@@ -185,32 +190,46 @@ async function showList() {
 }
 
 // ---------- 상세 ----------
-// 카메라 Q 메뉴처럼 설정 하나가 타일 하나
-function specTile(row, settings) {
-  const v = settings?.[row.key];
-  if (row.kind === 'num') {
-    return `<div class="qtile">
-        <dt>${row.label}</dt>
-        <dd><span class="qval">${fmtSigned(v)}</span>${scaleHTML(v, NUMERIC[row.key])}</dd>
-      </div>`;
-  }
-  if (row.kind === 'wb') {
-    const wb = v || {};
-    const mode = wb.mode === 'kelvin' && wb.kelvin ? `${wb.kelvin}K` : OPTIONS.wb[wb.mode] || '—';
-    const shift = (label, n) => `<div class="qshift">
-        <div class="qshift-head"><span>${label}</span><span class="qval">${fmtSigned(n ?? 0)}</span></div>
-        ${scaleHTML(n ?? 0, NUMERIC.wbShift)}
-      </div>`;
-    return `<div class="qtile qtile-wide">
-        <dt>${row.label}</dt>
-        <dd>
-          <span class="qval qval-text">${esc(mode)}</span>
-          <div class="qshifts">${shift('빨강', wb.r)}${shift('파랑', wb.b)}</div>
-        </dd>
-      </div>`;
-  }
-  const text = row.kind === 'opt' ? OPTIONS[row.options][v] : v;
-  return `<div class="qtile"><dt>${row.label}</dt><dd><span class="qval qval-text">${esc(text || '—')}</span></dd></div>`;
+// 설정 하나 = 아이콘 상자 + 라벨 + 굵은 값
+function tileHTML(icon, label, value, tint = '') {
+  return `<li class="stile">
+      <span class="sicon${tint ? ` sicon-${tint}` : ''}">${icon}</span>
+      <span class="stext"><span class="slabel">${label}</span><strong class="sval">${esc(value)}</strong></span>
+    </li>`;
+}
+
+// 카메라 Q 메뉴 순서에 맞춰 짝수 개로 나열 (2열에 빈칸이 없도록)
+function settingTiles(r) {
+  const s = r.settings || {};
+  const wb = s.wb || {};
+  const opt = (group, v) => OPTIONS[group][v] || '—';
+  const wbMode = wb.mode === 'kelvin' && wb.kelvin ? `${wb.kelvin}K` : OPTIONS.wb[wb.mode] || '—';
+  const I = SETTING_ICONS;
+  return [
+    tileHTML(I.filmSim, '필름 시뮬레이션', simById(r.filmSim).label),
+    tileHTML(I.dr, '다이나믹 레인지', opt('dr', s.dr)),
+    tileHTML(I.wb, '화이트밸런스', wbMode),
+    tileHTML(I.grain, '그레인', opt('grain', s.grain)),
+    tileHTML('R', '시프트 빨강', fmtSigned(wb.r ?? 0), 'r'),
+    tileHTML('B', '시프트 파랑', fmtSigned(wb.b ?? 0), 'b'),
+    tileHTML(I.colorChrome, '컬러 크롬', opt('effect', s.colorChrome)),
+    tileHTML(I.colorChromeFxBlue, '컬러 크롬 FX 블루', opt('effect', s.colorChromeFxBlue)),
+    tileHTML(I.highlight, '하이라이트 톤', fmtSigned(s.highlight)),
+    tileHTML(I.shadow, '섀도우 톤', fmtSigned(s.shadow)),
+    tileHTML(I.color, '컬러', fmtSigned(s.color)),
+    tileHTML(I.sharpness, '샤프니스', fmtSigned(s.sharpness)),
+    tileHTML(I.noiseReduction, '노이즈 감소', fmtSigned(s.noiseReduction)),
+    tileHTML(I.clarity, '클래리티', fmtSigned(s.clarity)),
+    tileHTML(I.iso, 'ISO 범위', s.iso || '—'),
+    tileHTML(I.exposure, '노출 보정', s.exposure || '—'),
+  ];
+}
+
+function panelHTML(icon, title, body, aside = '') {
+  return `<section class="panel">
+      <header class="panel-head"><span class="panel-icon">${icon}</span><h2>${title}</h2>${aside ? `<span class="panel-aside">${aside}</span>` : ''}</header>
+      <div class="panel-body">${body}</div>
+    </section>`;
 }
 
 function safeURL(u) {
@@ -225,13 +244,12 @@ function safeURL(u) {
 function sourceHTML(src) {
   if (!src?.text && !src?.url) return '';
   const href = safeURL(src.url);
-  return `<section class="group">
-      <h2>출처</h2>
-      <div class="note">
-        ${src.text ? `<p>${esc(src.text)}</p>` : ''}
-        ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(src.url)}</a>` : ''}
-      </div>
-    </section>`;
+  return panelHTML(
+    SETTING_ICONS.link,
+    '출처',
+    `${src.text ? `<p>${esc(src.text)}</p>` : ''}
+     ${href ? `<a class="source-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(src.url)}</a>` : ''}`
+  );
 }
 
 async function showDetail(id) {
@@ -248,21 +266,30 @@ async function showDetail(id) {
       <div class="gallery">
         ${
           photos.length
-            ? `<div class="strip" tabindex="0" aria-label="예시 사진, 옆으로 넘기기">
-                ${photos.map((p, i) => `<button class="shot" data-index="${i}" aria-label="사진 ${i + 1} 크게 보기"><img data-photo="${esc(p)}" data-kind="full" alt=""></button>`).join('')}
-              </div>
-              ${photos.length > 1 ? `<span class="counter" aria-live="polite">1 / ${photos.length}</span>` : ''}`
+            ? `<div class="stage">
+                <div class="strip" tabindex="0" aria-label="예시 사진, 옆으로 넘기기">
+                  ${photos.map((p, i) => `<button class="shot" data-index="${i}" aria-label="사진 ${i + 1} 크게 보기"><img data-photo="${esc(p)}" data-kind="full" alt=""></button>`).join('')}
+                </div>
+                ${photos.length > 1 ? `<span class="counter" aria-live="polite">1 / ${photos.length}</span>` : ''}
+              </div>`
             : `<div class="no-photo">예시 사진 없음</div>`
+        }
+        ${
+          photos.length > 1
+            ? `<div class="thumbs" role="tablist" aria-label="사진 고르기">
+                ${photos.map((p, i) => `<button class="thumb-btn" role="tab" data-index="${i}" aria-selected="${i === 0}" aria-label="사진 ${i + 1}"><img data-photo="${esc(p)}" alt=""></button>`).join('')}
+              </div>`
+            : ''
         }
       </div>
       <div class="info">
         <h1>${esc(r.name)}</h1>
-        <p class="sim-badge"><i class="swatch"></i>${esc(sim.label)}</p>
-        ${r.tags?.length ? `<ul class="tags">${r.tags.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-        <dl class="qpanel qgrid" aria-label="카메라 설정">
-          ${SPEC_GROUPS.flatMap((g) => g.rows).map((row) => specTile(row, r.settings)).join('')}
-        </dl>
-        ${r.memo ? `<section class="group"><h2>메모</h2><div class="note"><p>${esc(r.memo)}</p></div></section>` : ''}
+        <ul class="pills">
+          <li class="pill pill-dark"><i class="swatch"></i>${esc(sim.label)}</li>
+          ${(r.tags || []).map((t) => `<li class="pill">${esc(t)}</li>`).join('')}
+        </ul>
+        ${panelHTML(SETTING_ICONS.settings, '레시피 설정', `<ul class="sgrid">${settingTiles(r).join('')}</ul>`, 'X-T30 III')}
+        ${r.memo ? panelHTML(SETTING_ICONS.note, '메모', `<p>${esc(r.memo)}</p>`) : ''}
         ${sourceHTML(r.source)}
         ${r.sample ? `<p class="sample-note">처음 열었을 때 넣어 둔 예시 레시피예요. 사진은 색감을 보여 주는 그림이고, 목록 위의 ‘예시 삭제’로 한 번에 지울 수 있어요.</p>` : ''}
       </div>
@@ -278,12 +305,17 @@ async function showDetail(id) {
 
   const strip = app.querySelector('.strip');
   const counter = app.querySelector('.counter');
+  const thumbs = [...app.querySelectorAll('.thumb-btn')];
   if (strip && counter) {
     strip.addEventListener('scroll', () => {
       const i = Math.round(strip.scrollLeft / strip.clientWidth);
       counter.textContent = `${i + 1} / ${photos.length}`;
+      thumbs.forEach((t, k) => t.setAttribute('aria-selected', k === i));
     }, { passive: true });
   }
+  thumbs.forEach((t) =>
+    t.addEventListener('click', () => strip.scrollTo({ left: Number(t.dataset.index) * strip.clientWidth }))
+  );
   strip?.addEventListener('click', (e) => {
     const shot = e.target.closest('.shot');
     if (shot) openViewer(photos, Number(shot.dataset.index));
