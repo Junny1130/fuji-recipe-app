@@ -52,6 +52,39 @@ export async function putPhoto(photo) {
   return asPromise((await store('photos', 'readwrite')).put(photo));
 }
 
+function done(t) {
+  return new Promise((resolve, reject) => {
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+
+// 레시피와 사진 변경을 한 번에 저장 (중간에 실패하면 아무것도 바뀌지 않는다)
+export async function saveRecipe(recipe, newPhotos = [], removedPhotoIds = []) {
+  const db = await openDB();
+  const t = db.transaction(['recipes', 'photos'], 'readwrite');
+  const photos = t.objectStore('photos');
+  newPhotos.forEach((p) => photos.put(p));
+  removedPhotoIds.forEach((id) => photos.delete(id));
+  t.objectStore('recipes').put(recipe);
+  return done(t);
+}
+
+// 레시피와 딸린 사진을 모두 지운다
+export async function deleteRecipes(ids) {
+  const db = await openDB();
+  const t = db.transaction(['recipes', 'photos'], 'readwrite');
+  const recipes = t.objectStore('recipes');
+  const photos = t.objectStore('photos');
+  const byRecipe = photos.index('recipeId');
+  for (const id of ids) {
+    recipes.delete(id);
+    byRecipe.getAllKeys(id).onsuccess = (e) => e.target.result.forEach((k) => photos.delete(k));
+  }
+  return done(t);
+}
+
 export async function countRecipes() {
   return asPromise((await store('recipes')).count());
 }

@@ -1,12 +1,10 @@
 import * as db from './db.js';
 import { FILM_SIMS, simById, OPTIONS, NUMERIC, SPEC_GROUPS, fmtSigned } from './schema.js';
 import { seedIfEmpty } from './seed.js';
+import { esc, ICON, hydrateImages, forgetPhoto, scaleHTML, confirmDialog } from './ui.js';
+import { showForm } from './form.js';
 
 const app = document.getElementById('app');
-
-// ---------- 공용 ----------
-const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const STATE_KEY = 'fuji-recipes:list-state';
 const filters = { query: '', sim: '', tag: '', favOnly: false };
@@ -25,32 +23,7 @@ const saveFilters = () => {
 
 let recipes = [];
 let listScroll = 0;
-
-// 사진 Blob → 화면용 URL (같은 사진은 한 번만 만든다)
-const urlCache = new Map();
-async function photoURL(id, kind) {
-  const key = `${id}:${kind}`;
-  if (urlCache.has(key)) return urlCache.get(key);
-  const p = await db.getPhoto(id);
-  const blob = p?.[kind] ?? p?.full;
-  if (!blob) return '';
-  const url = URL.createObjectURL(blob);
-  urlCache.set(key, url);
-  return url;
-}
-
-function hydrateImages(root) {
-  root.querySelectorAll('img[data-photo]').forEach(async (img) => {
-    const url = await photoURL(img.dataset.photo, img.dataset.kind || 'thumb');
-    if (url) img.src = url;
-  });
-}
-
-const ICON = {
-  star: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.5l6-.8z"/></svg>',
-  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15.5 15.5L20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
-};
+let lastRoute = ''; // 바로 전 화면 (폼의 취소 동작에 쓴다)
 
 // ---------- 목록 ----------
 function matches(r) {
@@ -89,7 +62,7 @@ function renderGrid() {
   app.querySelector('.count').textContent = filtered ? `${shown.length} / ${recipes.length}개` : `${recipes.length}개`;
 
   if (!recipes.length) {
-    grid.innerHTML = `<div class="empty"><p>아직 저장한 레시피가 없어요.</p><p class="muted">레시피를 추가하면 여기에 사진과 함께 보여요.</p></div>`;
+    grid.innerHTML = `<div class="empty"><p>아직 저장한 레시피가 없어요.</p><p class="muted">인스타그램에서 본 레시피를 사진과 함께 모아 두세요.</p><a class="btn-plain" href="#/new">첫 레시피 추가</a></div>`;
     return;
   }
   if (!shown.length) {
@@ -116,10 +89,13 @@ function renderFilterBar() {
       <button class="chip chip-fav" data-filter="fav" aria-pressed="${filters.favOnly}">${ICON.star}즐겨찾기</button>
       ${tags.map((t) => `<button class="chip" data-filter="tag" data-tag="${esc(t)}" aria-pressed="${filters.tag === t}">${esc(t)}</button>`).join('')}
     </div>
-    <label class="search">
-      ${ICON.search}
-      <input type="search" enterkeyhint="search" placeholder="이름이나 필름으로 찾기" value="${esc(filters.query)}" aria-label="레시피 검색">
-    </label>`;
+    <div class="search-row">
+      <label class="search">
+        ${ICON.search}
+        <input type="search" enterkeyhint="search" placeholder="이름이나 필름으로 찾기" value="${esc(filters.query)}" aria-label="레시피 검색">
+      </label>
+      <a class="btn-add" href="#/new" aria-label="레시피 추가">${ICON.plus}</a>
+    </div>`;
 }
 
 function bindList() {
@@ -148,6 +124,23 @@ function bindList() {
       refreshDock();
     }
   });
+  app.querySelector('[data-action=clear-samples]')?.addEventListener('click', clearSamples);
+}
+
+async function clearSamples() {
+  const samples = recipes.filter((r) => r.sample);
+  const ok = await confirmDialog({
+    title: `예시 레시피 ${samples.length}개를 삭제할까요?`,
+    body: '직접 추가하거나 고친 레시피는 그대로 남아요.',
+    confirmLabel: '예시 삭제',
+    danger: true,
+  });
+  if (!ok) return;
+  await db.deleteRecipes(samples.map((r) => r.id));
+  samples.forEach((r) => (r.photoIds || []).forEach(forgetPhoto));
+  Object.assign(filters, { sim: '', tag: '' });
+  saveFilters();
+  showList();
 }
 
 // 필터 칩만 다시 그리고 입력창 포커스는 유지
@@ -171,6 +164,14 @@ async function showList() {
         <h1>필름 레시피</h1>
         <p class="count"></p>
       </header>
+      ${
+        recipes.some((r) => r.sample)
+          ? `<div class="sample-banner">
+              <p>둘러보기용 예시 레시피가 들어 있어요.</p>
+              <button class="btn-plain" data-action="clear-samples">예시 삭제</button>
+            </div>`
+          : ''
+      }
       <div class="grid-wrap"></div>
     </main>
     <nav class="dock">${renderFilterBar()}</nav>`;
@@ -180,22 +181,6 @@ async function showList() {
 }
 
 // ---------- 상세 ----------
-function scaleHTML(value, range) {
-  const v = Number(value);
-  if (Number.isNaN(v)) return '';
-  const span = range.max - range.min;
-  const pct = (x) => ((Math.min(range.max, Math.max(range.min, x)) - range.min) / span) * 100;
-  const pos = pct(v);
-  const zero = pct(0);
-  const ticks = [];
-  for (let t = range.min; t <= range.max; t++) ticks.push(`<span${t === 0 ? ' class="zero"' : ''}></span>`);
-  return `<span class="scale" aria-hidden="true">
-      <span class="ticks">${ticks.join('')}</span>
-      <span class="fill" style="left:${Math.min(pos, zero)}%;width:${Math.abs(pos - zero)}%"></span>
-      <span class="mark" style="left:${pos}%"></span>
-    </span>`;
-}
-
 function specRow(row, settings) {
   const v = settings?.[row.key];
   if (row.kind === 'num') {
@@ -272,12 +257,13 @@ async function showDetail(id) {
         ).join('')}
         ${r.memo ? `<section class="group"><h2>메모</h2><div class="note"><p>${esc(r.memo)}</p></div></section>` : ''}
         ${sourceHTML(r.source)}
-        ${r.sample ? `<p class="sample-note">처음 열었을 때 넣어 둔 예시 레시피예요. 사진은 색감을 보여 주는 그림이에요.</p>` : ''}
+        ${r.sample ? `<p class="sample-note">처음 열었을 때 넣어 둔 예시 레시피예요. 사진은 색감을 보여 주는 그림이고, 목록 위의 ‘예시 삭제’로 한 번에 지울 수 있어요.</p>` : ''}
       </div>
     </article>
     <nav class="bar">
       <a class="btn" href="#/">${ICON.back}목록</a>
-      <button class="btn btn-fav" aria-pressed="${!!r.favorite}">${ICON.star}<span>${r.favorite ? '즐겨찾기됨' : '즐겨찾기'}</span></button>
+      <button class="btn btn-edit">${ICON.edit}수정</button>
+      <button class="btn btn-icon btn-fav" aria-pressed="${!!r.favorite}" aria-label="즐겨찾기">${ICON.star}</button>
     </nav>`;
 
   window.scrollTo(0, 0);
@@ -301,7 +287,11 @@ async function showDetail(id) {
     await db.putRecipe(r);
     const b = e.currentTarget;
     b.setAttribute('aria-pressed', r.favorite);
-    b.querySelector('span').textContent = r.favorite ? '즐겨찾기됨' : '즐겨찾기';
+  });
+
+  // 수정 화면은 상세 화면 자리를 대신해서, 저장 후 뒤로 가기가 목록으로 이어지게 한다
+  app.querySelector('.btn-edit').addEventListener('click', () => {
+    location.replace(`#/r/${encodeURIComponent(r.id)}/edit`);
   });
 }
 
@@ -336,11 +326,22 @@ function openViewer(photos, start) {
 
 // ---------- 라우터 ----------
 function route() {
-  const m = location.hash.match(/^#\/r\/(.+)$/);
-  if (m) {
-    if (app.querySelector('.list')) listScroll = window.scrollY;
+  const hash = location.hash;
+  const cameFromList = lastRoute === 'list';
+  if (app.querySelector('.list')) listScroll = window.scrollY;
+
+  let m;
+  if (hash === '#/new') {
+    lastRoute = 'form';
+    showForm(app, null, { canGoBack: cameFromList });
+  } else if ((m = hash.match(/^#\/r\/([^/]+)\/edit$/))) {
+    lastRoute = 'form';
+    showForm(app, decodeURIComponent(m[1]));
+  } else if ((m = hash.match(/^#\/r\/([^/]+)$/))) {
+    lastRoute = 'detail';
     showDetail(decodeURIComponent(m[1]));
   } else {
+    lastRoute = 'list';
     showList();
   }
 }

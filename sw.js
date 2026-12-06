@@ -1,6 +1,6 @@
 // 오프라인 지원: 앱 파일은 저장본을 바로 보여 주고 뒤에서 새 버전을 받아 둔다.
 // 앱 파일을 바꾸면 VERSION을 올린다.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `shell-${VERSION}`;
 const FONT_CACHE = 'fonts';
 
@@ -12,6 +12,9 @@ const SHELL = [
   './js/db.js',
   './js/schema.js',
   './js/seed.js',
+  './js/ui.js',
+  './js/form.js',
+  './js/images.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/apple-touch-icon.png',
@@ -20,7 +23,13 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' — 브라우저 HTTP 캐시에 남은 옛 파일 대신 서버의 새 파일을 받는다
+  e.waitUntil(
+    caches
+      .open(SHELL_CACHE)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -35,7 +44,9 @@ self.addEventListener('activate', (e) => {
 async function staleWhileRevalidate(request, cacheName, fallbackKey) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request, { ignoreSearch: true }) || (fallbackKey && (await cache.match(fallbackKey)));
-  const network = fetch(request)
+  // 뒤에서 새 버전을 받을 때도 HTTP 캐시를 건너뛴다
+  // (페이지 이동 요청은 옵션을 붙일 수 없어 주소로 다시 요청한다)
+  const network = fetch(request.mode === 'navigate' ? request.url : request, { cache: 'no-cache' })
     .then((res) => {
       if (res && (res.ok || res.type === 'opaque')) cache.put(request, res.clone());
       return res;
