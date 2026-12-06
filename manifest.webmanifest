@@ -1,0 +1,17 @@
+{
+  "name": "필름 레시피",
+  "short_name": "레시피",
+  "description": "후지필름 X-T30 III 레시피와 예시 사진을 모아 보는 개인용 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#141618",
+  "theme_color": "#141618",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
