@@ -50,7 +50,7 @@ function cardHTML(r) {
       </span>
       <span class="card-body">
         <span class="card-name">${esc(r.name)}</span>
-        <span class="card-sim">${esc(sim.label)}</span>
+        <span class="card-sim"><i class="swatch"></i>${esc(sim.label)}</span>
       </span>
     </a>
   </li>`;
@@ -185,29 +185,32 @@ async function showList() {
 }
 
 // ---------- 상세 ----------
-function specRow(row, settings) {
+// 카메라 Q 메뉴처럼 설정 하나가 타일 하나
+function specTile(row, settings) {
   const v = settings?.[row.key];
   if (row.kind === 'num') {
-    return `<div class="spec">
-        <dt>${row.label}</dt><dd class="val">${fmtSigned(v)}</dd>
-        ${scaleHTML(v, NUMERIC[row.key])}
+    return `<div class="qtile">
+        <dt>${row.label}</dt>
+        <dd><span class="qval">${fmtSigned(v)}</span>${scaleHTML(v, NUMERIC[row.key])}</dd>
       </div>`;
   }
   if (row.kind === 'wb') {
     const wb = v || {};
     const mode = wb.mode === 'kelvin' && wb.kelvin ? `${wb.kelvin}K` : OPTIONS.wb[wb.mode] || '—';
-    return `<div class="spec">
-        <dt>${row.label}</dt><dd class="val val-text">${esc(mode)}</dd>
-      </div>
-      <div class="spec spec-sub">
-        <dt>시프트 빨강</dt><dd class="val">${fmtSigned(wb.r ?? 0)}</dd>${scaleHTML(wb.r ?? 0, NUMERIC.wbShift)}
-      </div>
-      <div class="spec spec-sub">
-        <dt>시프트 파랑</dt><dd class="val">${fmtSigned(wb.b ?? 0)}</dd>${scaleHTML(wb.b ?? 0, NUMERIC.wbShift)}
+    const shift = (label, n) => `<div class="qshift">
+        <div class="qshift-head"><span>${label}</span><span class="qval">${fmtSigned(n ?? 0)}</span></div>
+        ${scaleHTML(n ?? 0, NUMERIC.wbShift)}
+      </div>`;
+    return `<div class="qtile qtile-wide">
+        <dt>${row.label}</dt>
+        <dd>
+          <span class="qval qval-text">${esc(mode)}</span>
+          <div class="qshifts">${shift('빨강', wb.r)}${shift('파랑', wb.b)}</div>
+        </dd>
       </div>`;
   }
   const text = row.kind === 'opt' ? OPTIONS[row.options][v] : v;
-  return `<div class="spec"><dt>${row.label}</dt><dd class="val val-text">${esc(text || '—')}</dd></div>`;
+  return `<div class="qtile"><dt>${row.label}</dt><dd><span class="qval qval-text">${esc(text || '—')}</span></dd></div>`;
 }
 
 function safeURL(u) {
@@ -256,9 +259,9 @@ async function showDetail(id) {
         <h1>${esc(r.name)}</h1>
         <p class="sim-badge"><i class="swatch"></i>${esc(sim.label)}</p>
         ${r.tags?.length ? `<ul class="tags">${r.tags.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
-        ${SPEC_GROUPS.map(
-          (g) => `<section class="group"><h2>${g.title}</h2><dl class="specs">${g.rows.map((row) => specRow(row, r.settings)).join('')}</dl></section>`
-        ).join('')}
+        <dl class="qpanel qgrid" aria-label="카메라 설정">
+          ${SPEC_GROUPS.flatMap((g) => g.rows).map((row) => specTile(row, r.settings)).join('')}
+        </dl>
         ${r.memo ? `<section class="group"><h2>메모</h2><div class="note"><p>${esc(r.memo)}</p></div></section>` : ''}
         ${sourceHTML(r.source)}
         ${r.sample ? `<p class="sample-note">처음 열었을 때 넣어 둔 예시 레시피예요. 사진은 색감을 보여 주는 그림이고, 목록 위의 ‘예시 삭제’로 한 번에 지울 수 있어요.</p>` : ''}

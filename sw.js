@@ -1,6 +1,6 @@
 // 오프라인 지원: 앱 파일은 저장본을 바로 보여 주고 뒤에서 새 버전을 받아 둔다.
 // 앱 파일을 바꾸면 VERSION을 올린다.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL_CACHE = `shell-${VERSION}`;
 const FONT_CACHE = 'fonts';
 
@@ -64,7 +64,11 @@ self.addEventListener('fetch', (e) => {
   if (url.origin === self.location.origin) {
     const fallback = request.mode === 'navigate' ? './index.html' : null;
     e.respondWith(staleWhileRevalidate(request, SHELL_CACHE, fallback));
-  } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+  } else if (
+    url.hostname === 'fonts.googleapis.com' ||
+    url.hostname === 'fonts.gstatic.com' ||
+    (url.hostname === 'cdn.jsdelivr.net' && url.pathname.includes('/pretendard'))
+  ) {
     e.respondWith(staleWhileRevalidate(request, FONT_CACHE));
   }
 });
