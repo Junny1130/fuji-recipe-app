@@ -1,6 +1,6 @@
 // 오프라인 지원: 앱 파일은 저장본을 바로 보여 주고 뒤에서 새 버전을 받아 둔다.
 // 앱 파일을 바꾸면 VERSION을 올린다.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const SHELL_CACHE = `shell-${VERSION}`;
 const FONT_CACHE = 'fonts';
 const OCR_CACHE = 'ocr'; // 글자 인식 도구: 주소에 버전이 박혀 있어 한 번 받으면 바뀌지 않는다

@@ -100,6 +100,17 @@ export const SPEC_GROUPS = [
   },
 ];
 
+// 카메라 커스텀 설정 자리 (C1~C7). 레시피의 cameraSlot에 1~7 또는 null
+export const CAMERA_SLOTS = [1, 2, 3, 4, 5, 6, 7];
+export const slotLabel = (n) => (n ? `C${n}` : '');
+
+// 카메라 자리 순서(C1→C7)가 먼저, 자리가 없는 레시피는 최근에 고친 순서로
+export function byCameraOrder(a, b) {
+  const sa = a.cameraSlot || 99;
+  const sb = b.cameraSlot || 99;
+  return sa - sb || (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+}
+
 // +1.5, −2, 0 처럼 부호를 붙여 표시 (마이너스는 읽기 쉬운 − 기호)
 export function fmtSigned(v) {
   if (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) return '—';

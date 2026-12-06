@@ -1,6 +1,6 @@
 // 레시피 추가·수정 화면
 import * as db from './db.js';
-import { FILM_SIMS, simById, OPTIONS, NUMERIC, SPEC_GROUPS, fmtSigned } from './schema.js';
+import { FILM_SIMS, simById, OPTIONS, NUMERIC, SPEC_GROUPS, fmtSigned, CAMERA_SLOTS, slotLabel } from './schema.js';
 import { esc, ICON, newId, hydrateImages, forgetPhoto, scaleHTML, confirmDialog } from './ui.js';
 import { processImage } from './images.js';
 import { parseRecipeText, FIELD_LABELS } from './recipe-parser.js';
@@ -17,6 +17,7 @@ function blankRecipe() {
     id: newId(),
     name: '',
     filmSim: 'provia',
+    cameraSlot: null,
     tags: [],
     favorite: false,
     settings: {
@@ -224,6 +225,18 @@ export async function showForm(app, id, { canGoBack = false, prefill = null } = 
               </select>
             </span>
           </label>
+          <fieldset class="spec seg field-slot">
+            <legend class="field-label">카메라 자리</legend>
+            <span class="seg-row seg-slots">
+              ${[null, ...CAMERA_SLOTS]
+                .map(
+                  (n) =>
+                    `<label><input type="radio" name="cameraSlot" value="${n ?? ''}" data-path="cameraSlot"${(draft.cameraSlot ?? null) === n ? ' checked' : ''}><span>${n ? slotLabel(n) : '없음'}</span></label>`
+                )
+                .join('')}
+            </span>
+            <span class="hint slot-hint" aria-live="polite"></span>
+          </fieldset>
           <div class="spec field-tags">
             <span class="field-label" id="tags-label">태그</span>
             <div class="tag-picker" role="group" aria-labelledby="tags-label"></div>
@@ -423,7 +436,8 @@ export async function showForm(app, id, { canGoBack = false, prefill = null } = 
     const path = el.dataset.path;
     if (!path) return;
     let v = el.value;
-    if (el.type === 'checkbox') v = el.checked;
+    if (path === 'cameraSlot') v = v ? Number(v) : null;
+    else if (el.type === 'checkbox') v = el.checked;
     else if (el.type === 'number') v = el.value === '' ? '' : Number(el.value);
     setPath(draft, path, v);
     dirty = true;
@@ -434,7 +448,19 @@ export async function showForm(app, id, { canGoBack = false, prefill = null } = 
     }
     if (path === 'filmSim') root.style.setProperty('--sim', simById(v).color);
     if (path === 'settings.wb.mode') $('.kelvin-field').hidden = v !== 'kelvin';
+    if (path === 'cameraSlot') renderSlotHint();
   }
+
+  // ----- 카메라 자리 -----
+  // 카메라의 한 자리에는 레시피 하나만 들어가므로, 이미 쓰는 레시피가 있으면 알려 준다
+  const slotOwner = () => (draft.cameraSlot ? allRecipes.find((r) => r.cameraSlot === draft.cameraSlot && r.id !== draft.id) : null);
+  function renderSlotHint() {
+    const owner = slotOwner();
+    $('.slot-hint').textContent = owner
+      ? `지금 ${slotLabel(draft.cameraSlot)} 자리: ‘${owner.name}’. 저장하면 이 레시피로 바뀌고, 원래 레시피는 자리 없음이 돼요.`
+      : '카메라의 커스텀 설정 C1~C7 중 이 레시피를 넣어 둔 자리. 목록이 이 순서로 정렬돼요.';
+  }
+  renderSlotHint();
   root.addEventListener('input', onValue);
   root.addEventListener('change', (e) => {
     if (e.target.type === 'radio' || e.target.tagName === 'SELECT') onValue(e);
@@ -492,7 +518,10 @@ export async function showForm(app, id, { canGoBack = false, prefill = null } = 
       .map((p) => ({ id: p.id, recipeId: record.id, full: p.full, thumb: p.thumb }));
 
     try {
+      const owner = slotOwner();
       await db.saveRecipe(record, newPhotos, removedIds);
+      // 같은 자리에 있던 레시피는 자리를 비운다 (카메라에서 덮어쓴 것과 같게)
+      if (owner) await db.putRecipe({ ...(await db.getRecipe(owner.id)), cameraSlot: null, updatedAt: now });
       removedIds.forEach(forgetPhoto);
       leave();
       location.replace(`#/r/${encodeURIComponent(record.id)}`);

@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { FILM_SIMS, simById, OPTIONS, NUMERIC, SPEC_GROUPS, fmtSigned } from './schema.js';
+import { FILM_SIMS, simById, OPTIONS, fmtSigned, slotLabel, byCameraOrder } from './schema.js';
 import { seedIfEmpty } from './seed.js';
 import { esc, ICON, hydrateImages, forgetPhoto, scaleHTML, confirmDialog } from './ui.js';
 import { showForm } from './form.js';
@@ -9,7 +9,7 @@ import { SETTING_ICONS } from './icons.js';
 const app = document.getElementById('app');
 
 const STATE_KEY = 'fuji-recipes:list-state';
-const filters = { query: '', sim: '', tag: '', favOnly: false };
+const filters = { query: '', sim: '', tag: '', favOnly: false, camOnly: false };
 try {
   Object.assign(filters, JSON.parse(sessionStorage.getItem(STATE_KEY) || '{}'));
 } catch {
@@ -30,6 +30,7 @@ let lastRoute = ''; // 바로 전 화면 (폼의 취소 동작에 쓴다)
 // ---------- 목록 ----------
 function matches(r) {
   if (filters.favOnly && !r.favorite) return false;
+  if (filters.camOnly && !r.cameraSlot) return false;
   if (filters.sim && r.filmSim !== filters.sim) return false;
   if (filters.tag && !(r.tags || []).includes(filters.tag)) return false;
   const q = filters.query.trim().toLowerCase();
@@ -48,6 +49,7 @@ function cardHTML(r) {
       <span class="thumb">
         ${cover ? `<img data-photo="${esc(cover)}" alt="" loading="lazy">` : ''}
         <span class="sim-pill"><i class="swatch"></i>${esc(sim.label)}</span>
+        ${r.cameraSlot ? `<span class="slot-badge" aria-label="카메라 ${slotLabel(r.cameraSlot)}">${slotLabel(r.cameraSlot)}</span>` : ''}
       </span>
       <span class="card-body">
         <span class="card-name">${esc(r.name)}</span>
@@ -63,7 +65,7 @@ function cardHTML(r) {
 function renderGrid() {
   const grid = app.querySelector('.grid-wrap');
   const shown = recipes.filter(matches);
-  const filtered = filters.query || filters.sim || filters.tag || filters.favOnly;
+  const filtered = filters.query || filters.sim || filters.tag || filters.favOnly || filters.camOnly;
   app.querySelector('.count').textContent = filtered ? `${shown.length} / ${recipes.length}개` : `${recipes.length}개`;
 
   if (!recipes.length) {
@@ -91,6 +93,7 @@ function renderFilterBar() {
           ${usedSims.map((s) => `<option value="${s.id}"${s.id === filters.sim ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}
         </select>
       </label>
+      ${recipes.some((r) => r.cameraSlot) ? `<button class="chip" data-filter="cam" aria-pressed="${filters.camOnly}">카메라 C1~C7</button>` : ''}
       <button class="chip chip-fav" data-filter="fav" aria-pressed="${filters.favOnly}">${ICON.star}즐겨찾기</button>
       ${tags.map((t) => `<button class="chip" data-filter="tag" data-tag="${esc(t)}" aria-pressed="${filters.tag === t}">${esc(t)}</button>`).join('')}
     </div>
@@ -120,12 +123,13 @@ function bindList() {
     const b = e.target.closest('button[data-filter]');
     if (!b) return;
     if (b.dataset.filter === 'fav') filters.favOnly = !filters.favOnly;
+    if (b.dataset.filter === 'cam') filters.camOnly = !filters.camOnly;
     if (b.dataset.filter === 'tag') filters.tag = filters.tag === b.dataset.tag ? '' : b.dataset.tag;
     refreshDock();
   });
   app.querySelector('.grid-wrap').addEventListener('click', (e) => {
     if (e.target.closest('[data-action=clear]')) {
-      Object.assign(filters, { query: '', sim: '', tag: '', favOnly: false });
+      Object.assign(filters, { query: '', sim: '', tag: '', favOnly: false, camOnly: false });
       refreshDock();
     }
   });
@@ -162,7 +166,8 @@ function refreshDock() {
 }
 
 async function showList() {
-  recipes = (await db.getAllRecipes()).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  recipes = (await db.getAllRecipes()).sort(byCameraOrder);
+  if (!recipes.some((r) => r.cameraSlot)) filters.camOnly = false;
   document.title = '필름 레시피';
   app.innerHTML = `<main class="list">
       <header class="list-head">
@@ -285,6 +290,7 @@ async function showDetail(id) {
       <div class="info">
         <h1>${esc(r.name)}</h1>
         <ul class="pills">
+          ${r.cameraSlot ? `<li class="pill pill-slot">카메라 ${slotLabel(r.cameraSlot)}</li>` : ''}
           <li class="pill pill-dark"><i class="swatch"></i>${esc(sim.label)}</li>
           ${(r.tags || []).map((t) => `<li class="pill">${esc(t)}</li>`).join('')}
         </ul>
